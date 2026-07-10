@@ -1,0 +1,385 @@
+# MedConnect — stack complet (backend + frontend)
+# Usage (depuis WebDistribué/) :
+#   docker compose up -d --build
+#
+# Ports exposés :
+#   3000  frontend
+#   8080  api-gateway
+#   8180  keycloak
+#   8888  config-server
+#   8761  eureka
+#   15672 rabbitmq management
+#   8000  documentation MkDocs
+
+services:
+  config-server:
+    build: ./medconnect-backend/config-server
+    container_name: config-server
+    ports:
+      - "8888:8888"
+    networks:
+      - medconnect-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8888/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  eureka-server:
+    build: ./medconnect-backend/eureka-server
+    container_name: eureka-server
+    ports:
+      - "8761:8761"
+    networks:
+      - medconnect-network
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+    depends_on:
+      config-server:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8761/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.5
+    container_name: keycloak
+    command: start-dev --import-realm
+    ports:
+      - "8180:8080"
+    networks:
+      - medconnect-network
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_PORT: 8180
+      KC_HOSTNAME_STRICT: false
+      KC_HTTP_ENABLED: true
+    volumes:
+      - ./medconnect-backend/infra/keycloak/medconnect-realm.json:/opt/keycloak/data/import/medconnect-realm.json
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health/ready || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+      start_period: 90s
+
+  mysql:
+    image: mysql:8.0
+    container_name: mysql
+    networks:
+      - medconnect-network
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./medconnect-backend/scripts/init-mysql.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p${MYSQL_ROOT_PASSWORD:-root} || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  mongo:
+    image: mongo:7
+    container_name: mongo
+    networks:
+      - medconnect-network
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: rabbitmq
+    networks:
+      - medconnect-network
+    ports:
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  user-service:
+    build: ./medconnect-backend/user-service
+    container_name: user-service
+    networks:
+      - medconnect-network
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  appointment-service:
+    build: ./medconnect-backend/appointment-service
+    container_name: appointment-service
+    networks:
+      - medconnect-network
+    env_file:
+      - .env
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      SPRING_PROFILES_ACTIVE: docker
+      APPOINTMENT_DB_PASSWORD: ${APPOINTMENT_DB_PASSWORD}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  nurse-service:
+    build: ./medconnect-backend/nurse-service
+    container_name: nurse-service
+    networks:
+      - medconnect-network
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  pharmacy-service:
+    build: ./medconnect-backend/pharmacy-service
+    container_name: pharmacy-service
+    networks:
+      - medconnect-network
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  notification-service:
+    build: ./medconnect-backend/notification-service
+    container_name: notification-service
+    networks:
+      - medconnect-network
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  emergency-service:
+    build: ./medconnect-backend/emergency-service
+    container_name: emergency-service
+    networks:
+      - medconnect-network
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  medical-record-service:
+    build: ./medconnect-backend/medical-record-service
+    container_name: medical-record-service
+    networks:
+      - medconnect-network
+    environment:
+      MongoDb__Uri: mongodb://mongo:27017
+      MongoDb__Database: MEDICAL_RECORD_DB
+      Keycloak__Authority: http://keycloak:8080/realms/medconnect
+    depends_on:
+      mongo:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  api-gateway:
+    build: ./medconnect-backend/api-gateway
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    networks:
+      - medconnect-network
+    environment:
+      SPRING_CONFIG_IMPORT: configserver:http://config-server:8888
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/medconnect
+      KEYCLOAK_JWK_URI: http://keycloak:8080/realms/medconnect/protocol/openid-connect/certs
+    depends_on:
+      config-server:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+      user-service:
+        condition: service_healthy
+      appointment-service:
+        condition: service_healthy
+      nurse-service:
+        condition: service_healthy
+      pharmacy-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+      emergency-service:
+        condition: service_healthy
+      medical-record-service:
+        condition: service_healthy
+    restart: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+  frontend:
+    build:
+      context: ./medconnect-frontend
+      dockerfile: Dockerfile
+      args:
+        API_GATEWAY_URL: http://api-gateway:8080
+        NEXT_PUBLIC_API_URL: /api/backend
+        NEXT_PUBLIC_KEYCLOAK_URL: http://localhost:8180
+        NEXT_PUBLIC_KEYCLOAK_REALM: medconnect
+        NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: medconnect-frontend
+        NEXT_PUBLIC_USE_MOCK_DATA: "false"
+    container_name: medconnect-frontend
+    ports:
+      - "3000:3000"
+    networks:
+      - medconnect-network
+    environment:
+      # Server-side login/refresh → Keycloak sur le réseau Docker
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: medconnect
+      KEYCLOAK_CLIENT_ID: medconnect-frontend
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    restart: on-failure
+
+  docs:
+    build:
+      context: .
+      dockerfile: Dockerfile.docs
+    container_name: medconnect-docs
+    ports:
+      - "8000:8000"
+    networks:
+      - medconnect-network
+    restart: on-failure
+
+networks:
+  medconnect-network:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  mongo-data:

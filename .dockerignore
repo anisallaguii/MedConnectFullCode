@@ -1,0 +1,9 @@
+# Ignore heavy contexts when building docs image from repo root
+medconnect-backend
+medconnect-frontend
+.git
+site
+.env
+**/.next
+**/node_modules
+**/target

@@ -1,0 +1,82 @@
+site_name: MedConnect Documentation
+site_description: Plateforme de santé distribuée — microservices, frontend Next.js, Docker
+site_author: ESPRIT-CORSE / MedConnect Team
+site_url: http://localhost:8000
+
+repo_name: MedConnect
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: fr
+  palette:
+    - scheme: default
+      primary: teal
+      accent: green
+      toggle:
+        icon: material/brightness-7
+        name: Mode sombre
+    - scheme: slate
+      primary: teal
+      accent: green
+      toggle:
+        icon: material/brightness-4
+        name: Mode clair
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+
+plugins:
+  - search:
+      lang: fr
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - tables
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+
+nav:
+  - Accueil: index.md
+  - Démarrage:
+      - Installation: getting-started/installation.md
+      - Comptes de test: getting-started/accounts.md
+  - Architecture:
+      - Vue d'ensemble: architecture/overview.md
+      - Flux de requêtes: architecture/request-flow.md
+  - Backend:
+      - Microservices: backend/microservices.md
+      - Bases de données: backend/databases.md
+      - Communication (Feign & RabbitMQ): backend/communication.md
+      - Config Server & Eureka: backend/infra.md
+  - Frontend:
+      - Vue d'ensemble: frontend/overview.md
+      - Auth & API: frontend/auth-api.md
+      - Fonctionnalités: frontend/features.md
+  - Sécurité:
+      - Keycloak: security/keycloak.md
+      - API Gateway: security/gateway.md
+  - Docker:
+      - Compose: docker/compose.md
+      - Ports & volumes: docker/ports.md
+  - Grille d'évaluation: evaluation.md
